@@ -117,7 +117,7 @@ public class UpdateBootstrap {
             List<string> parts = tail.Split(" ");
             // Field 22 (starttime) is index 19 after comm (field 2)
             if (parts.Count > 19) { return parts[19].Trim(); }
-        } catch (Exception ex) { }
+        } catch (Exception ex) { /* best-effort: ignore non-fatal fallback/cleanup failure */ }
         return "";
         #endif
     }
@@ -246,7 +246,7 @@ public class UpdateBootstrap {
             if (parent != 0) { CloseHandle(parent); }
             #endif
             if (!acknowledged && staged != "") {
-                try { File.WriteAllText(staged + "/cancel", "cancel"); } catch (Exception ex) { }
+                try { File.WriteAllText(staged + "/cancel", "cancel"); } catch (Exception ex) { /* best-effort: ignore non-fatal log/telemetry write failure */ }
                 Result(staged, "handoff-failed");
             }
         }
@@ -258,7 +258,7 @@ public class UpdateBootstrap {
         try {
             JsonValue result = JsonValue.NewObject(); result.PutStr("status", status);
             File.WriteAllText(dir + "/result.json", result.ToJson());
-        } catch (Exception ex) { }
+        } catch (Exception ex) { /* best-effort: ignore non-fatal log/telemetry write failure */ }
     }
     // Bounded, flat artifact cleanup only. Windows refuses deleting a loaded PE;
     // delete it first and leave every dependency intact while it still exists.
@@ -284,7 +284,7 @@ public class UpdateBootstrap {
                 }
                 Directory.Delete(dir);
             }
-        } catch (Exception ex) { }
+        } catch (Exception ex) { /* best-effort: ignore temp/backup cleanup failure */ }
         #endif
     }
     // -1 means normal invocation. Host pins/channel policy come from its own
