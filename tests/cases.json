@@ -1,0 +1,22 @@
+{
+  "app_update": {
+    "arc": true,
+    "out": "tests/conformance/app_update.out",
+    "src": "tests/conformance/app_update.zan"
+  },
+  "app_update_persistence": {
+    "arc": true,
+    "out": "tests/conformance/app_update_persistence.out",
+    "src": "tests/conformance/app_update_persistence.zan"
+  },
+  "appupdate_oss_round18": {
+    "arc": true,
+    "out": "tests/conformance/appupdate_oss_round18.out",
+    "src": "tests/conformance/appupdate_oss_round18.zan"
+  },
+  "trusted_public_key_rotation": {
+    "arc": true,
+    "out": "tests/conformance/trusted_public_key_rotation.out",
+    "src": "tests/conformance/trusted_public_key_rotation.zan"
+  }
+}
