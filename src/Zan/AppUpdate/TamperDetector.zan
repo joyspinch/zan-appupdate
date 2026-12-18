@@ -25,7 +25,7 @@ public class TamperDetector {
             return report;
         }
         UpdateManifest snapshot = AppUpdater.Snapshot(manifest);
-        if (!AppUpdater.VerifyManifestSignature(snapshot, null)) {
+        if (snapshot == null || !AppUpdater.VerifyManifestSignature(snapshot, null)) {
             report.isClean = false;
             return report;
         }
