@@ -29,7 +29,7 @@ public class UpdateBootstrap {
     private static extern int MacProcPidPath(int pid, nint buffer, int bufferSize);
     [DllImport("crt", EntryPoint = "proc_pidinfo")]
     private static extern int MacProcPidInfo(int pid, int flavor, long arg, nint buffer, int bufferSize);
-    #elif LINUX
+    #elif LINUX && !ANDROID && !OHOS
     [DllImport("crt", EntryPoint = "kill")]
     private static extern int PosixKill(int pid, int sig);
     [DllImport("crt", EntryPoint = "readlink")]
@@ -64,7 +64,7 @@ public class UpdateBootstrap {
         return lo.EndsWith(".dll");
         #elif MACOS
         return lo.EndsWith(".dylib");
-        #elif LINUX
+        #elif LINUX && !ANDROID && !OHOS
         return lo.EndsWith(".so") || lo.IndexOf(".so.") > 0;
         #else
         return false;
@@ -92,7 +92,7 @@ public class UpdateBootstrap {
         if (QueryFullProcessImageName(handle, 0, (nint)buffer, (nint)length) == 0) { return ""; }
         return Wide.Read((nint)buffer);
     }
-    #elif MACOS || LINUX
+    #elif MACOS || (LINUX && !ANDROID && !OHOS)
     private static bool PosixAlive(int pid) {
         if (pid <= 0) { return false; }
         return PosixKill(pid, 0) == 0;
@@ -152,7 +152,7 @@ public class UpdateBootstrap {
     // Caller then returns from Main without constructing the application UI.
     public static bool Begin(string targetRoot, string pendingRoot, string workRoot,
             UpdateManifest manifest, string[] relaunchArgs) {
-        #if WINDOWS || MACOS || LINUX
+        #if WINDOWS || MACOS || (LINUX && !ANDROID && !OHOS)
         #if WINDOWS
         nint parent = 0;
         #endif
@@ -263,7 +263,7 @@ public class UpdateBootstrap {
     // Bounded, flat artifact cleanup only. Windows refuses deleting a loaded PE;
     // delete it first and leave every dependency intact while it still exists.
     private static void Cleanup(string work, string hostName) {
-        #if WINDOWS || MACOS || LINUX
+        #if WINDOWS || MACOS || (LINUX && !ANDROID && !OHOS)
         try {
             if (!Plain(work) || !Directory.Exists(work)) { return; }
             List<string> dirs = Directory.GetDirectories(work);
@@ -291,7 +291,7 @@ public class UpdateBootstrap {
     // installed configuration inside apply, never from request-supplied key paths.
     public static int Handle(string[] args, BootstrapApply apply) {
         if (args == null || args.Length == 0 || args[0] != UpdateBootstrap.Argument) { return -1; }
-        #if WINDOWS || MACOS || LINUX
+        #if WINDOWS || MACOS || (LINUX && !ANDROID && !OHOS)
         #if WINDOWS
         nint parent = 0;
         #endif
