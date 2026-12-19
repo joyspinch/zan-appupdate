@@ -11,30 +11,7 @@ namespace Zan.AppUpdate;
 // runs outside the installation root; no downloaded helper or shell is executed.
 public class UpdateBootstrap {
     public static string Argument = "--zan-update-bootstrap-v1";
-    #if WINDOWS
-    [DllImport("kernel32", EntryPoint = "OpenProcess")]
-    private static extern nint OpenProcess(int access, int inherit, int pid);
-    [DllImport("kernel32", EntryPoint = "CloseHandle")]
-    private static extern int CloseHandle(nint handle);
-    [DllImport("kernel32", EntryPoint = "WaitForSingleObject")]
-    private static extern int WaitForSingleObject(nint handle, int milliseconds);
-    [DllImport("kernel32", EntryPoint = "GetProcessTimes")]
-    private static extern int GetProcessTimes(nint handle, nint created, nint exited, nint kernel, nint user);
-    [DllImport("kernel32", EntryPoint = "QueryFullProcessImageNameW")]
-    private static extern int QueryFullProcessImageName(nint handle, int flags, nint path, nint length);
-    #elif MACOS
-    [DllImport("crt", EntryPoint = "kill")]
-    private static extern int PosixKill(int pid, int sig);
-    [DllImport("crt", EntryPoint = "proc_pidpath")]
-    private static extern int MacProcPidPath(int pid, nint buffer, int bufferSize);
-    [DllImport("crt", EntryPoint = "proc_pidinfo")]
-    private static extern int MacProcPidInfo(int pid, int flavor, long arg, nint buffer, int bufferSize);
-    #elif LINUX && !ANDROID && !OHOS
-    [DllImport("crt", EntryPoint = "kill")]
-    private static extern int PosixKill(int pid, int sig);
-    [DllImport("crt", EntryPoint = "readlink")]
-    private static extern long PosixReadlink(string path, nint buffer, long bufferSize);
-    #endif
+
     private static string Full(string path) {
         if (path == null || path.Length == 0) { return ""; }
         return Path.GetFullPath(path).Replace("\\", "/");
@@ -80,82 +57,12 @@ public class UpdateBootstrap {
         if (!Plain(path) || !File.Exists(path) || File.GetSize64(path) > 524288) { return null; }
         try { return JsonValue.Parse(File.ReadAllText(path)); } catch (Exception ex) { return null; }
     }
-    #if WINDOWS
-    private static string Created(nint handle) {
-        byte[] times = new byte[32];
-        if (GetProcessTimes(handle, (nint)times, (nint)times + 8, (nint)times + 16, (nint)times + 24) == 0) { return ""; }
-        return Hex.Encode(times, 8);
-    }
-    private static string Image(nint handle) {
-        byte[] buffer = new byte[65536];
-        int[] length = new int[1]; length[0] = 32768;
-        if (QueryFullProcessImageName(handle, 0, (nint)buffer, (nint)length) == 0) { return ""; }
-        return Wide.Read((nint)buffer);
-    }
-    #elif MACOS || (LINUX && !ANDROID && !OHOS)
-    private static bool PosixAlive(int pid) {
-        if (pid <= 0) { return false; }
-        return PosixKill(pid, 0) == 0;
-    }
-    private static string PosixCreated(int pid) {
-        if (pid <= 0) { return ""; }
-        #if MACOS
-        // PROC_PIDTBSDINFO (flavor=3, sizeof=136): pbi_start_tvsec @ 120, pbi_start_tvusec @ 128
-        byte[] info = new byte[136];
-        if (MacProcPidInfo(pid, 3, 0L, (nint)info, 136) < 136) { return ""; }
-        byte[] stamp = new byte[16];
-        for (int i = 0; i < 16; i = i + 1) { stamp[i] = info[120 + i]; }
-        return Hex.Encode(stamp, 16);
-        #else
-        string statPath = "/proc/" + Convert.ToString(pid) + "/stat";
-        if (!File.Exists(statPath)) { return ""; }
-        try {
-            string text = File.ReadAllText(statPath);
-            int rparen = text.LastIndexOf(")");
-            if (rparen < 0 || rparen + 2 >= text.Length) { return ""; }
-            string tail = text.Substring(rparen + 2, text.Length - (rparen + 2)).Trim();
-            List<string> parts = tail.Split(" ");
-            // Field 22 (starttime) is index 19 after comm (field 2)
-            if (parts.Count > 19) { return parts[19].Trim(); }
-        } catch (Exception ex) { /* best-effort: ignore non-fatal fallback/cleanup failure */ }
-        return "";
-        #endif
-    }
-    private static string PosixImage(int pid) {
-        if (pid <= 0) { return ""; }
-        byte[] buffer = new byte[4096];
-        #if MACOS
-        int n = MacProcPidPath(pid, (nint)buffer, 4096);
-        if (n <= 0 || n > 4096) { return ""; }
-        return Encoding.UTF8.GetString(buffer, 0, n);
-        #else
-        long n = PosixReadlink("/proc/" + Convert.ToString(pid) + "/exe", (nint)buffer, 4095L);
-        if (n <= 0L || n > 4095L) { return ""; }
-        return Encoding.UTF8.GetString(buffer, 0, (int)n);
-        #endif
-    }
-    private static bool PosixWaitExit(int pid, string expectedCreated, int timeoutMs) {
-        int steps = timeoutMs / 50;
-        if (steps < 1) { steps = 1; }
-        for (int i = 0; i < steps; i = i + 1) {
-            if (!PosixAlive(pid)) { return true; }
-            if (i % 10 == 0) {
-                string cur = PosixCreated(pid);
-                if (cur == "" || cur != expectedCreated) { return true; }
-            }
-            Thread.Sleep(50);
-        }
-        return !PosixAlive(pid);
-    }
-    #endif
+
     // True means the helper holds this exact process and has acknowledged ready.
     // Caller then returns from Main without constructing the application UI.
     public static bool Begin(string targetRoot, string pendingRoot, string workRoot,
             UpdateManifest manifest, string[] relaunchArgs) {
         #if WINDOWS || MACOS || (LINUX && !ANDROID && !OHOS)
-        #if WINDOWS
-        nint parent = 0;
-        #endif
         string staged = ""; bool acknowledged = false;
         try {
             string host = Full(Environment.ProcessPath);
@@ -175,15 +82,9 @@ public class UpdateBootstrap {
                 || manifestSize <= 0L || manifestSize > 524288L
                 || FileHash(releaseZip) != manifest.packageSha256.ToLower()
                 || FileHash(sourceManifest) == "") { return false; }
-            #if WINDOWS
-            parent = OpenProcess(1048576 | 4096, 0, Environment.ProcessId);
-            string created = parent != 0 ? Created(parent) : "";
-            if (created == "" || !Same(Image(parent), host)) { return false; }
-            #else
             int selfPid = Environment.ProcessId;
-            string created = PosixCreated(selfPid);
-            if (created == "" || !Same(PosixImage(selfPid), host)) { return false; }
-            #endif
+            string created = Process.GetStartToken(selfPid);
+            if (created == "" || !Same(Process.GetImagePath(selfPid), host)) { return false; }
             byte[] tokBytes = System.RandomNumberGenerator.GetBytes(16);
             if (tokBytes == null || tokBytes.Length < 16) { return false; }
             string token = Hex.Encode(tokBytes, 16);
@@ -242,9 +143,6 @@ public class UpdateBootstrap {
             return false;
         } catch (Exception ex) { return false; }
         finally {
-            #if WINDOWS
-            if (parent != 0) { CloseHandle(parent); }
-            #endif
             if (!acknowledged && staged != "") {
                 try { File.WriteAllText(staged + "/cancel", "cancel"); } catch (Exception ex) { /* best-effort: ignore non-fatal log/telemetry write failure */ }
                 Result(staged, "handoff-failed");
@@ -292,9 +190,6 @@ public class UpdateBootstrap {
     public static int Handle(string[] args, BootstrapApply apply) {
         if (args == null || args.Length == 0 || args[0] != UpdateBootstrap.Argument) { return -1; }
         #if WINDOWS || MACOS || (LINUX && !ANDROID && !OHOS)
-        #if WINDOWS
-        nint parent = 0;
-        #endif
         string dir = "";
         try {
             if (args.Length != 3 || !AppUpdater.IsHex(args[2], 64, 64) || FileHash(args[1]) != args[2]) { return 31; }
@@ -331,25 +226,14 @@ public class UpdateBootstrap {
                     || arg.AsString("") == UpdateBootstrap.Argument) { return 31; }
                 launchArgs.Add(arg.AsString(""));
             }
-            #if WINDOWS
-            parent = OpenProcess(1048576 | 4096, 0, request.Int("parent_pid", 0));
-            if (parent == 0 || Created(parent) != request.Str("parent_created", "") || !Same(Image(parent), host)
-                || WaitForSingleObject(parent, 0) != 258) { return 32; }
-            #else
             int parentPid = request.Int("parent_pid", 0);
             string parentCreated = request.Str("parent_created", "");
-            if (parentPid <= 0 || parentCreated == "" || !PosixAlive(parentPid)
-                || PosixCreated(parentPid) != parentCreated || !Same(PosixImage(parentPid), host)) { return 32; }
-            #endif
+            if (parentPid <= 0 || parentCreated == "" || !Process.IsAlive(parentPid)
+                || Process.GetStartToken(parentPid) != parentCreated || !Same(Process.GetImagePath(parentPid), host)) { return 32; }
             if (FileHash(pending + "/manifest.json") != manifestHash || apply == null
                 || apply(target, pending, manifestHash, false) <= 0) { Result(dir, "policy-rejected"); return 33; }
             File.WriteAllText(dir + "/ready", token);
-            #if WINDOWS
-            if (WaitForSingleObject(parent, 120000) != 0) { Result(dir, "parent-timeout"); return 34; }
-            CloseHandle(parent); parent = 0;
-            #else
-            if (!PosixWaitExit(parentPid, parentCreated, 120000)) { Result(dir, "parent-timeout"); return 34; }
-            #endif
+            if (!Process.WaitForExitByPid(parentPid, parentCreated, 120000)) { Result(dir, "parent-timeout"); return 34; }
             if (File.Exists(dir + "/cancel") || FileHash(args[1]) != args[2] || FileHash(pending + "/manifest.json") != manifestHash) {
                 Result(dir, "pending-changed"); return 35;
             }
@@ -375,9 +259,6 @@ public class UpdateBootstrap {
             Result(dir, "relaunched"); File.Delete(args[1]); File.Delete(dir + "/ready"); return 0;
         } catch (Exception ex) { if (dir != "") { Result(dir, "helper-failed"); } return 39; }
         finally {
-            #if WINDOWS
-            if (parent != 0) { CloseHandle(parent); }
-            #endif
             if (dir != "" && !File.Exists(dir + "/result.json")) { Result(dir, "validation-rejected"); }
         }
         #else

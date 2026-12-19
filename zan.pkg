@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Universal application updater, release packager, zip compression, progress tracking and MD5 tamper-detection self-healing for Zan"
 author = "Zan Team"
 license = "MIT"
-capabilities = ["File", "Native", "Process"]
+capabilities = ["File", "Process"]
 
 [dependencies]
 Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }
