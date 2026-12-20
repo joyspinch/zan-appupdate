@@ -260,6 +260,7 @@ public class UpdateBootstrap {
                 UpdateFileEntry entry = expected.files[i];
                 if (entry == null || entry.sha256 == null || !AppUpdater.IsHex(entry.sha256, 64, 64)
                     || !AppUpdater.SafeDestination(target, entry.path)
+                    || !File.Exists(target + "/" + entry.path)
                     || File.GetSize64(target + "/" + entry.path) != entry.size
                     || FileHash(target + "/" + entry.path) != entry.sha256.ToLower()) { Result(dir, "installed-verification-failed"); return 37; }
             }
