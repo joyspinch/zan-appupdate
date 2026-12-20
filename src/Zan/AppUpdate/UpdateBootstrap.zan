@@ -47,10 +47,18 @@ public class UpdateBootstrap {
         return false;
         #endif
     }
+    private const long MaxHashFileBytes = 268435456L; // 256 MiB
+
     private static string FileHash(string path) {
         if (path == null || path.Length == 0 || !File.Exists(path)) { return ""; }
-        byte[] data = File.ReadAllBytes(path);
-        return data != null ? AppUpdater.HashBytes(data) : "";
+        try {
+            long sz = File.GetSize64(path);
+            if (sz < 0L || sz > UpdateBootstrap.MaxHashFileBytes) { return ""; }
+            byte[] data = File.ReadAllBytes(path);
+            return data != null ? AppUpdater.HashBytes(data) : "";
+        } catch (Exception) {
+            return "";
+        }
     }
     private static bool Plain(string path) { return path != null && path.Length > 0 && AppUpdater.SafeDestination(path, "bootstrap-probe"); }
     private static JsonValue Load(string path) {
