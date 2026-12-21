@@ -114,7 +114,7 @@ public class UpdateBootstrap {
                 File.Copy(target + "/" + lib, dir + "/" + lib);
                 string libSha = FileHash(target + "/" + lib);
                 if (!AppUpdater.IsHex(libSha, 64, 64) || libSha != FileHash(dir + "/" + lib)) { return false; }
-                JsonValue item = JsonValue.NewObject(); item.PutStr("name", lib); item.PutStr("sha256", libSha);
+                JsonValue item = JsonValue.NewObject(); item["name"] = lib; item["sha256"] = libSha;
                 dependencies.Append(item);
             }
             JsonValue args = JsonValue.NewArray();
@@ -126,10 +126,10 @@ public class UpdateBootstrap {
                 }
             }
             JsonValue request = JsonValue.NewObject();
-            request.PutStr("token", token); request.PutInt("parent_pid", Environment.ProcessId); request.PutStr("parent_created", created);
-            request.PutStr("host", host); request.PutStr("host_sha256", FileHash(helper)); request.PutStr("target", target);
-            request.PutStr("pending", pending); request.PutStr("manifest_sha256", FileHash(sourceManifest));
-            request.Put("args", args); request.Put("dependencies", dependencies);
+            request["token"] = token; request["parent_pid"] = Environment.ProcessId; request["parent_created"] = created;
+            request["host"] = host; request["host_sha256"] = FileHash(helper); request["target"] = target;
+            request["pending"] = pending; request["manifest_sha256"] = FileHash(sourceManifest);
+            request["args"] = args; request["dependencies"] = dependencies;
             string requestPath = dir + "/request.json"; File.WriteAllText(requestPath, request.ToJson());
             List<string> helperArgs = new List<string>(); helperArgs.Add(UpdateBootstrap.Argument);
             helperArgs.Add(requestPath); helperArgs.Add(FileHash(requestPath));
@@ -167,10 +167,8 @@ public class UpdateBootstrap {
         #endif
     }
     private static void Result(string dir, string status) {
-        try {
-            JsonValue result = JsonValue.NewObject(); result.PutStr("status", status);
-            File.WriteAllText(dir + "/result.json", result.ToJson());
-        } catch (Exception ex) { /* best-effort: ignore non-fatal log/telemetry write failure */ }
+        try { File.WriteAllText(dir + "/result.json", Json.Obj("status", status)); }
+        catch (Exception ex) { /* best-effort: ignore non-fatal log/telemetry write failure */ }
     }
     // Bounded, flat artifact cleanup only. Windows refuses deleting a loaded PE;
     // delete it first and leave every dependency intact while it still exists.
@@ -219,10 +217,10 @@ public class UpdateBootstrap {
                 || !Same(Path.GetDirectoryName(host), target) || Below(target, dir) || Same(target, dir)
                 || Same(target, pending) || Path.GetFileName(host) != Path.GetFileName(self)
                 || FileHash(host) != FileHash(self) || !AppUpdater.IsHex(manifestHash, 64, 64)) { return 31; }
-            JsonValue dependencies = request.Get("dependencies");
-            if (dependencies == null || !dependencies.IsArray() || dependencies.Count() > 256) { return 31; }
-            for (int i = 0; i < dependencies.Count(); i = i + 1) {
-                JsonValue item = dependencies.At(i); if (item == null) { return 31; }
+            JsonValue dependencies = request["dependencies"];
+            if (!dependencies.IsArray() || dependencies.Count() > 256) { return 31; }
+            foreach (JsonValue item in dependencies) {
+                if (!item.IsObject()) { return 31; }
                 string name = item.Str("name", "");
                 string depSha = item.Str("sha256", "").ToLower();
                 if (name != Path.GetFileName(name) || !IsNativeLibrary(name)
@@ -231,14 +229,13 @@ public class UpdateBootstrap {
                     || FileHash(dir + "/" + name) != depSha
                     || FileHash(target + "/" + name) != depSha) { return 31; }
             }
-            JsonValue savedArgs = request.Get("args");
-            if (savedArgs == null || !savedArgs.IsArray() || savedArgs.Count() > 64) { return 31; }
+            JsonValue savedArgs = request["args"];
+            if (!savedArgs.IsArray() || savedArgs.Count() > 64) { return 31; }
             List<string> launchArgs = new List<string>();
-            for (int i = 0; i < savedArgs.Count(); i = i + 1) {
-                JsonValue arg = savedArgs.At(i);
-                if (arg == null || !arg.IsString() || arg.AsString("").Length > 4096
-                    || arg.AsString("") == UpdateBootstrap.Argument) { return 31; }
-                launchArgs.Add(arg.AsString(""));
+            foreach (JsonValue arg in savedArgs) {
+                string av = arg.Str();
+                if (!arg.IsString() || av.Length > 4096 || av == UpdateBootstrap.Argument) { return 31; }
+                launchArgs.Add(av);
             }
             int parentPid = request.Int("parent_pid", 0);
             string parentCreated = request.Str("parent_created", "");
