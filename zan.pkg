@@ -3,7 +3,7 @@ namespace_root = "Zan.AppUpdate"
 version = "1.0.0"
 description = "Universal application updater, release packager, zip compression, progress tracking and MD5 tamper-detection self-healing for Zan"
 author = "Zan Team"
-license = "MIT"
+license = "LicenseRef-Zan-MIT-Custom"
 capabilities = ["File", "Process"]
 
 [dependencies]
