@@ -61,7 +61,7 @@ public class UpdateBootstrap {
         }
     }
     private static bool Plain(string path) { return path != null && path.Length > 0 && AppUpdater.SafeDestination(path, "bootstrap-probe"); }
-    private static JsonValue Load(string path) {
+    private static JsonValue? Load(string path) {
         if (!Plain(path) || !File.Exists(path) || File.GetSize64(path) > 524288) { return null; }
         try { return JsonValue.Parse(File.ReadAllText(path)); } catch (Exception ex) { return null; }
     }
@@ -93,7 +93,7 @@ public class UpdateBootstrap {
             int selfPid = Environment.ProcessId;
             string created = Process.GetStartToken(selfPid);
             if (created == "" || !Same(Process.GetImagePath(selfPid), host)) { return false; }
-            byte[] tokBytes = System.RandomNumberGenerator.GetBytes(16);
+            byte[]? tokBytes = System.RandomNumberGenerator.GetBytes(16);
             if (tokBytes == null || tokBytes.Length < 16) { return false; }
             string token = Hex.Encode(tokBytes, 16);
             string dir = work + "/" + token;
@@ -207,7 +207,7 @@ public class UpdateBootstrap {
             if (args.Length != 3 || !AppUpdater.IsHex(args[2], 64, 64) || FileHash(args[1]) != args[2]) { return 31; }
             string self = Full(Environment.ProcessPath); dir = Path.GetDirectoryName(self);
             if (!Same(Path.GetDirectoryName(args[1]), dir) || Path.GetFileName(args[1]) != "request.json" || !Plain(dir)) { return 31; }
-            JsonValue request = Load(args[1]);
+            JsonValue? request = Load(args[1]);
             if (request == null || !request.IsObject() || request.Str("host_sha256", "") != FileHash(self)) { return 31; }
             string token = request.Str("token", ""); string host = request.Str("host", "");
             string target = request.Str("target", ""); string pending = request.Str("pending", "");
@@ -248,9 +248,9 @@ public class UpdateBootstrap {
             if (File.Exists(dir + "/cancel") || FileHash(args[1]) != args[2] || FileHash(pending + "/manifest.json") != manifestHash) {
                 Result(dir, "pending-changed"); return 35;
             }
-            UpdateManifest expected = UpdateManifest.LoadFromFile(pending + "/manifest.json");
-            UpdateFileEntry image = expected != null ? expected.FindFile(Path.GetFileName(host)) : null;
-            if (image == null || image.sha256 == null || !AppUpdater.IsHex(image.sha256, 64, 64)
+            UpdateManifest? expected = UpdateManifest.LoadFromFile(pending + "/manifest.json");
+            UpdateFileEntry? image = expected != null ? expected.FindFile(Path.GetFileName(host)) : null;
+            if (expected == null || image == null || image.sha256 == null || !AppUpdater.IsHex(image.sha256, 64, 64)
                 || !AppUpdater.VerifyManifestSignature(expected, null) || apply == null || apply(target, pending, manifestHash, true) <= 0
                 || FileHash(host) != image.sha256.ToLower()) { Result(dir, "apply-failed"); return 36; }
             for (int i = 0; i < expected.files.Count; i = i + 1) {

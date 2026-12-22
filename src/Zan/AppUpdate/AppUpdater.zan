@@ -40,7 +40,7 @@ public class AppUpdater {
         return Hex.Encode(Sha256.Hash(bytes), 32);
     }
 
-    public static bool ValidManifest(UpdateManifest manifest) {
+    public static bool ValidManifest(UpdateManifest? manifest) {
         if (manifest == null || manifest.files == null || manifest.files.Count == 0 || manifest.files.Count > 10000) { return false; }
         if (manifest.packageSize <= 0 || manifest.packageSize > 268435456L || !IsHex(manifest.packageSha256, 64, 64)) { return false; }
         HashSet<string> seen = new HashSet<string>();
@@ -72,9 +72,9 @@ public class AppUpdater {
         return true;
     }
 
-    public static bool VerifyManifestSignature(UpdateManifest manifest, UpdateProgressCallback cb) {
+    public static bool VerifyManifestSignature(UpdateManifest? manifest, UpdateProgressCallback? cb) {
         string anchors = AppUpdater.signerKeyHex;
-        if (!ValidManifest(manifest) || anchors == "") {
+        if (manifest == null || !ValidManifest(manifest) || anchors == "") {
             if (cb != null) { cb(UpdateProgressInfo.Fail(UpdatePhase.Failed, "Missing trusted signer, signature or SHA-256 metadata")); }
             return false;
         }
@@ -245,7 +245,7 @@ public class AppUpdater {
     }
 
     // A diagnostic digest check does not authorize installation.
-    public static bool VerifyZipPackage(string zipPath, string expectedSha256, UpdateProgressCallback cb) {
+    public static bool VerifyZipPackage(string zipPath, string expectedSha256, UpdateProgressCallback? cb) {
         if (zipPath == null || zipPath.Length == 0 || !IsHex(expectedSha256, 64, 64)) { return false; }
         if (Directory.Exists(zipPath) || File.IsReparsePoint(zipPath) || !File.Exists(zipPath)) { return false; }
         long sz = File.GetSize64(zipPath);
@@ -262,7 +262,7 @@ public class AppUpdater {
         return (long)ReadU16(bytes, pos) | ((long)ReadU16(bytes, pos + 2) << 16);
     }
 
-    private static List<ZipEntry> ReadVerifiedPackage(string zipPath, UpdateManifest manifest) {
+    private static List<ZipEntry>? ReadVerifiedPackage(string zipPath, UpdateManifest manifest) {
         if (!File.Exists(zipPath) || File.GetSize64(zipPath) != manifest.packageSize) { return null; }
         byte[] bytes = File.ReadAllBytes(zipPath);
         if (bytes == null || bytes.Length != manifest.packageSize || HashBytes(bytes) != manifest.packageSha256.ToLower()) { return null; }
@@ -283,8 +283,7 @@ public class AppUpdater {
             string key = rel.ToLower();
             if (seen.Contains(key)) { return null; }
             seen.Add(key);
-            UpdateFileEntry f = null;
-            if (!fileMap.TryGetValue(rel, out f)) { f = manifest.FindFile(rel); }
+            UpdateFileEntry? f = fileMap.ContainsKey(rel) ? fileMap[rel] : manifest.FindFile(rel);
             if (f == null || f.size != e.uncompressedSize || e.compressedSize < 0 || e.compressedSize > 268435456) { return null; }
             if (e.method != 0 && e.method != 8) { return null; }
             // Disallow Zip.Extract's scan fallback and local/central size disagreement.
@@ -311,9 +310,9 @@ public class AppUpdater {
 
     // Isolate mutable caller metadata while preserving every signed field's
     // exact representation and order. Signature verification follows the copy.
-    internal static UpdateManifest Snapshot(UpdateManifest source) {
+    internal static UpdateManifest? Snapshot(UpdateManifest? source) {
         try {
-            if (!ValidManifest(source)) { return null; }
+            if (source == null || !ValidManifest(source)) { return null; }
             UpdateManifest copy = new UpdateManifest();
             copy.appName = source.appName;
             copy.version = source.version;
@@ -339,11 +338,11 @@ public class AppUpdater {
     }
 
     // No unsigned overload: every production write requires a signed manifest.
-    public static bool ApplyPackage(string zipPath, UpdateManifest manifest, string targetAppDir, bool backupOld, UpdateProgressCallback cb) {
-        if (!ValidManifest(manifest)) { return false; }
-        UpdateManifest snapshot = Snapshot(manifest);
-        if (!VerifyManifestSignature(snapshot, null)) { return false; }
-        List<ZipEntry> entries = ReadVerifiedPackage(zipPath, snapshot);
+    public static bool ApplyPackage(string zipPath, UpdateManifest? manifest, string targetAppDir, bool backupOld, UpdateProgressCallback? cb) {
+        if (manifest == null || !ValidManifest(manifest)) { return false; }
+        UpdateManifest? snapshot = Snapshot(manifest);
+        if (snapshot == null || !VerifyManifestSignature(snapshot, null)) { return false; }
+        List<ZipEntry>? entries = ReadVerifiedPackage(zipPath, snapshot);
         if (entries == null) { return false; }
         try {
             if (!InstallTransaction.Install(targetAppDir, snapshot, entries, backupOld)) { return false; }
@@ -352,7 +351,7 @@ public class AppUpdater {
         return true;
     }
 
-    public static IntegrityReport VerifyAndSelfHeal(string targetAppDir, UpdateManifest manifest, string recoveryZipPath, UpdateProgressCallback cb) {
+    public static IntegrityReport VerifyAndSelfHeal(string targetAppDir, UpdateManifest? manifest, string recoveryZipPath, UpdateProgressCallback? cb) {
         IntegrityReport report = TamperDetector.Check(targetAppDir, manifest, null);
         if (!report.isClean && report.issues.Count > 0 && recoveryZipPath != null && recoveryZipPath.Length > 0) {
             TamperDetector.RestoreFromZip(targetAppDir, manifest, report, recoveryZipPath, null);
@@ -363,8 +362,8 @@ public class AppUpdater {
         return report;
     }
 
-    public static bool UpdateTo(string currentVersion, string manifestPath, string localZipPath, string targetAppDir, bool backupOld, UpdateProgressCallback cb) {
-        UpdateManifest manifest = UpdateManifest.LoadFromFile(manifestPath);
+    public static bool UpdateTo(string currentVersion, string manifestPath, string localZipPath, string targetAppDir, bool backupOld, UpdateProgressCallback? cb) {
+        UpdateManifest? manifest = UpdateManifest.LoadFromFile(manifestPath);
         if (manifest == null) { return false; }
         if (!VerifyManifestSignature(manifest, null)) { return false; }
         if (!HasNewVersion(currentVersion, manifest.version)) { return true; }

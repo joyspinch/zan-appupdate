@@ -73,7 +73,7 @@ public class UpdateManifest {
     }
 
     // 根据相对路径查找文件条目。
-    public UpdateFileEntry FindFile(string relPath) {
+    public UpdateFileEntry? FindFile(string relPath) {
         string norm = UpdateFileEntry.NormalizePath(relPath);
         for (int i = 0; i < this.files.Count; i = i + 1) {
             UpdateFileEntry f = this.files[i];
@@ -123,7 +123,7 @@ public class UpdateManifest {
     }
 
     // 从 JSON 字符串反序列化清单（基于 JsonDoc 扁平磁带，零临时 DOM 树开销）。
-    public static UpdateManifest Parse(string jsonStr) {
+    public static UpdateManifest? Parse(string? jsonStr) {
         if (jsonStr == null || jsonStr.Length == 0) { return null; }
         if (jsonStr.Length > 8388608) { return null; }
         try {
@@ -151,7 +151,7 @@ public class UpdateManifest {
                 int item = doc.FirstChild(filesArr);
                 for (int i = 0; i < count; i = i + 1) {
                     if (doc.KindAt(item) != 5) { return null; }
-                    UpdateFileEntry entry = UpdateFileEntry.FromJsonDoc(doc, item);
+                    UpdateFileEntry? entry = UpdateFileEntry.FromJsonDoc(doc, item);
                     if (entry != null) {
                         m.files.Add(entry);
                     }
@@ -163,7 +163,7 @@ public class UpdateManifest {
     }
 
     // 从本地文件加载清单。
-    public static UpdateManifest LoadFromFile(string path) {
+    public static UpdateManifest? LoadFromFile(string? path) {
         if (path == null || path.Length == 0 || Directory.Exists(path) || !File.Exists(path)) { return null; }
         long sz = File.GetSize64(path);
         if (sz < 0L || sz > 8388608L) { return null; }

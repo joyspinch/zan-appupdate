@@ -56,7 +56,7 @@ public class ReleasePackager {
     }
 
     // 将指定应用程序目录打包为版本更新 Zip 包，并生成 Manifest 清单。
-    public static UpdateManifest Pack(
+    public static UpdateManifest? Pack(
         string appDir,
         string outputZipPath,
         string outputManifestPath,
@@ -64,7 +64,7 @@ public class ReleasePackager {
         string version,
         string changelog,
         string packageUrl,
-        UpdateProgressCallback cb
+        UpdateProgressCallback? cb
     ) {
         if (appDir == null || appDir.Length == 0 || !Directory.Exists(appDir) || File.IsReparsePoint(appDir)) {
             if (cb != null) { cb(UpdateProgressInfo.Fail(UpdatePhase.Failed, "源应用目录不存在或为符号链接: " + (appDir != null ? appDir : ""))); }

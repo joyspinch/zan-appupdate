@@ -71,7 +71,7 @@ public class UpdateFileEntry {
     }
 
     // 从 Json 节点反序列化。
-    public static UpdateFileEntry FromJsonValue(JsonValue obj) {
+    public static UpdateFileEntry? FromJsonValue(JsonValue? obj) {
         if (obj == null) { return null; }
         UpdateFileEntry e = new UpdateFileEntry();
         e.path = NormalizePath(obj.Str("path", ""));
@@ -83,7 +83,7 @@ public class UpdateFileEntry {
     }
 
     // 从 JsonDoc 槽位高效反序列化（零 DOM 分配）。
-    public static UpdateFileEntry FromJsonDoc(JsonDoc doc, int slot) {
+    public static UpdateFileEntry? FromJsonDoc(JsonDoc? doc, int slot) {
         if (doc == null || slot < 0) { return null; }
         UpdateFileEntry e = new UpdateFileEntry();
         e.path = NormalizePath(doc.Str(slot, "path", ""));

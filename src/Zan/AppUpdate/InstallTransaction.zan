@@ -131,7 +131,7 @@ internal class InstallTransaction {
         plan.PutStr("root", InstallRoot.Identity(root));
         plan.PutStr("expected", Digest(expected.SigningPayload() + ":" + expected.Signature().ToLower()));
         plan.PutStr("backup", backupOld ? "yes" : "no");
-        byte[] tokBytes = System.RandomNumberGenerator.GetBytes(16);
+        byte[]? tokBytes = System.RandomNumberGenerator.GetBytes(16);
         if (tokBytes == null || tokBytes.Length < 16) { throw new IOException("Could not generate install token"); }
         plan.PutStr("token", Hex.Encode(tokBytes, 16));
         Dictionary<string, ZipEntry> entryMap = new Dictionary<string, ZipEntry>();
@@ -159,9 +159,8 @@ internal class InstallTransaction {
             row.PutStr("backupMode", backupHash.Length > 0 && File.IsExecutable(root + "/_backup/" + file.path) ? "x" : "-");
             files.Append(row);
             Safe(root, Slot(i, "new"));
-            ZipEntry entry = null;
-            entryMap.TryGetValue(file.path, out entry);
-            if (entry == null) { throw new IOException("Missing staged entry"); }
+            if (!entryMap.ContainsKey(file.path)) { throw new IOException("Missing staged entry"); }
+            ZipEntry entry = entryMap[file.path];
             File.WriteAllBytes(root + "/" + Slot(i, "new"), entry.data);
             AppUpdater.RestoreExecutablePermissionIfNeeded(root + "/" + Slot(i, "new"), entry.data);
             if (file.path.EndsWith(".sh")) {
@@ -314,7 +313,7 @@ internal class InstallTransaction {
         if (fields[1] != "publishing" || count != expected.files.Count) { return false; }
         Safe(root, "_appupdate/journal");
         if (!File.Exists(root + "/_appupdate/journal") || File.GetSize64(root + "/_appupdate/journal") > 8388608L) { return false; }
-        JsonValue envelope = null;
+        JsonValue? envelope = null;
         try {
             envelope = JsonValue.Parse(File.ReadAllText(root + "/_appupdate/journal"));
         } catch (Exception _ex) {
@@ -323,7 +322,7 @@ internal class InstallTransaction {
         if (envelope == null || !envelope.IsObject()) { return false; }
         string payload = Text(envelope, "payload");
         if (Text(envelope, "sha256") != Digest(payload)) { return false; }
-        JsonValue plan = null;
+        JsonValue? plan = null;
         try {
             plan = JsonValue.Parse(payload);
         } catch (Exception _ex) {

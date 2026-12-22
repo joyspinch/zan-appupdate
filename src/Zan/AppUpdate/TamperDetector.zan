@@ -18,13 +18,13 @@ public class TamperDetector {
     }
 
     // Untrusted metadata must never direct local filesystem inspection.
-    public static IntegrityReport Check(string appDir, UpdateManifest manifest, UpdateProgressCallback cb) {
+    public static IntegrityReport Check(string appDir, UpdateManifest? manifest, UpdateProgressCallback? cb) {
         IntegrityReport report = new IntegrityReport();
         if (manifest == null || !AppUpdater.ValidManifest(manifest)) {
             report.isClean = false;
             return report;
         }
-        UpdateManifest snapshot = AppUpdater.Snapshot(manifest);
+        UpdateManifest? snapshot = AppUpdater.Snapshot(manifest);
         if (snapshot == null || !AppUpdater.VerifyManifestSignature(snapshot, null)) {
             report.isClean = false;
             return report;
@@ -64,7 +64,7 @@ public class TamperDetector {
 
     // Recovery reinstalls the authenticated package, then rechecks disk contents.
     // The caller's mutable report is output only; it never authorizes paths or bytes.
-    public static int RestoreFromZip(string appDir, UpdateManifest manifest, IntegrityReport report, string zipPackagePath, UpdateProgressCallback cb) {
+    public static int RestoreFromZip(string appDir, UpdateManifest? manifest, IntegrityReport report, string zipPackagePath, UpdateProgressCallback? cb) {
         if (report == null) { return 0; }
         report.isClean = false;
         report.restoredCount = 0;
