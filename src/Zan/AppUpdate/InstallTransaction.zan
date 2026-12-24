@@ -159,8 +159,8 @@ internal class InstallTransaction {
             row.PutStr("backupMode", backupHash.Length > 0 && File.IsExecutable(root + "/_backup/" + file.path) ? "x" : "-");
             files.Append(row);
             Safe(root, Slot(i, "new"));
-            if (!entryMap.ContainsKey(file.path)) { throw new IOException("Missing staged entry"); }
-            ZipEntry entry = entryMap[file.path];
+            ZipEntry entry = null;
+            if (!entryMap.TryGetValue(file.path, out entry)) { throw new IOException("Missing staged entry"); }
             File.WriteAllBytes(root + "/" + Slot(i, "new"), entry.data);
             AppUpdater.RestoreExecutablePermissionIfNeeded(root + "/" + Slot(i, "new"), entry.data);
             if (file.path.EndsWith(".sh")) {

@@ -283,7 +283,8 @@ public class AppUpdater {
             string key = rel.ToLower();
             if (seen.Contains(key)) { return null; }
             seen.Add(key);
-            UpdateFileEntry? f = fileMap.ContainsKey(rel) ? fileMap[rel] : manifest.FindFile(rel);
+            UpdateFileEntry fFound = null;
+            UpdateFileEntry? f = fileMap.TryGetValue(rel, out fFound) ? fFound : manifest.FindFile(rel);
             if (f == null || f.size != e.uncompressedSize || e.compressedSize < 0 || e.compressedSize > 268435456) { return null; }
             if (e.method != 0 && e.method != 8) { return null; }
             // Disallow Zip.Extract's scan fallback and local/central size disagreement.
