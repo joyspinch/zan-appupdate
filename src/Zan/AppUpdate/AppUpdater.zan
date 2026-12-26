@@ -266,7 +266,7 @@ public class AppUpdater {
         if (!File.Exists(zipPath) || File.GetSize64(zipPath) != manifest.packageSize) { return null; }
         byte[] bytes = File.ReadAllBytes(zipPath);
         if (bytes == null || bytes.Length != manifest.packageSize || HashBytes(bytes) != manifest.packageSha256.ToLower()) { return null; }
-        List<ZipEntry> entries = Zip.Read(bytes);
+        List<ZipEntry>? entries = Zip.Read(bytes);
         if (entries == null || entries.Count != manifest.files.Count) { return null; }
         Dictionary<string, UpdateFileEntry> fileMap = new Dictionary<string, UpdateFileEntry>();
         for (int i = 0; i < manifest.files.Count; i = i + 1) {
@@ -300,7 +300,7 @@ public class AppUpdater {
             long localCompressed = ReadU32(bytes, pos + 18);
             long localSize = ReadU32(bytes, pos + 22);
             if (!((localCompressed == e.compressedSize && localSize == e.uncompressedSize) || ((flags & 8) != 0 && localCompressed == 0 && localSize == 0))) { return null; }
-            byte[] extracted = Zip.Extract(bytes, e);
+            byte[]? extracted = Zip.Extract(bytes, e);
             if (extracted == null || extracted.Length != f.size || HashBytes(extracted) != f.sha256.ToLower()) { return null; }
             e.name = rel;
             e.data = extracted;

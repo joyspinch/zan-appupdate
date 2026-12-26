@@ -161,8 +161,10 @@ internal class InstallTransaction {
             Safe(root, Slot(i, "new"));
             if (!entryMap.ContainsKey(file.path)) { throw new IOException("Missing staged entry"); }
             ZipEntry entry = entryMap[file.path];
-            File.WriteAllBytes(root + "/" + Slot(i, "new"), entry.data);
-            AppUpdater.RestoreExecutablePermissionIfNeeded(root + "/" + Slot(i, "new"), entry.data);
+            byte[]? entryData = entry.data;
+            if (entryData == null) { throw new IOException("Missing staged entry data"); }
+            File.WriteAllBytes(root + "/" + Slot(i, "new"), entryData);
+            AppUpdater.RestoreExecutablePermissionIfNeeded(root + "/" + Slot(i, "new"), entryData);
             if (file.path.EndsWith(".sh")) {
                 if (!File.SetExecutable(root + "/" + Slot(i, "new"), true)) { throw new IOException("Could not stage script mode"); }
             }
