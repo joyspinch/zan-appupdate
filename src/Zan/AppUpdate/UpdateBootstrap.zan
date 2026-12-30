@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using System.Diagnostics;
 using System.Collections.Generic;
 using Zan.Security.Cryptography;
@@ -278,6 +277,3 @@ public class UpdateBootstrap {
         #endif
     }
 }
-
-// install=false validates host policy before ready; install=true applies after parent exit.
-public delegate int BootstrapApply(string targetRoot, string pendingRoot, string manifestSha256, bool install);
