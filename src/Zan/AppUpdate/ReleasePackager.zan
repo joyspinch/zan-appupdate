@@ -189,7 +189,7 @@ public class ReleasePackager {
         byte[] nBuf = Hex.Decode(modulusHex);
         byte[] dBuf = Hex.Decode(privateExponentHex);
         if (nBuf == null || dBuf == null || k <= 0 || dLen <= 0 || nBuf.Length < k || dBuf.Length < dLen) { return ""; }
-        byte[] sig = Rsa.SignPkcs1Sha256(payload, payload.Length, nBuf, k, dBuf, dLen);
+        byte[]? sig = Rsa.SignPkcs1Sha256(payload, payload.Length, nBuf, k, dBuf, dLen);
         if (sig == null || sig.Length < k) { return ""; }
         string sigHex = Hex.Encode(sig, k);
         if (sigHex.Length != 2 * k) { return ""; }
