@@ -14,12 +14,6 @@ internal class InstallTransaction {
         return AppUpdater.HashBytes(Encoding.UTF8.GetBytes(text));
     }
 
-    private static string Text(JsonValue value, string key) {
-        JsonValue item = value.Get(key);
-        if (item == null || !item.IsString()) { throw new IOException("Invalid install journal field"); }
-        return item.strVal;
-    }
-
     private static string FileHash(string path) {
         if (Directory.Exists(path)) { throw new IOException("Install destination is a directory"); }
         if (!File.Exists(path)) { return ""; }
@@ -118,29 +112,29 @@ internal class InstallTransaction {
         return !Directory.Exists(root + "/_appupdate");
     }
 
-    internal static JsonValue Prepare(string root, UpdateManifest expected, List<ZipEntry> entries, bool backupOld) {
+    internal static InstallPlan Prepare(string root, UpdateManifest expected, List<ZipEntry> entries, bool backupOld) {
         return Prepare(root, expected, entries, backupOld, new InstallPersistence());
     }
 
-    internal static JsonValue Prepare(string root, UpdateManifest expected, List<ZipEntry> entries, bool backupOld, InstallPersistence persistence) {
+    internal static InstallPlan Prepare(string root, UpdateManifest expected, List<ZipEntry> entries, bool backupOld, InstallPersistence persistence) {
         Safe(root, "_appupdate");
         persistence.CreateDirectories(root + "/_appupdate");
         Phase(root, "preparing", expected.files.Count, persistence);
-        JsonValue plan = JsonValue.NewObject();
-        plan.PutStr("format", "3");
-        plan.PutStr("root", InstallRoot.Identity(root));
-        plan.PutStr("expected", Digest(expected.SigningPayload() + ":" + expected.Signature().ToLower()));
-        plan.PutStr("backup", backupOld ? "yes" : "no");
+        InstallPlan plan = new InstallPlan();
+        plan.format = "3";
+        plan.root = InstallRoot.Identity(root);
+        plan.expected = Digest(expected.SigningPayload() + ":" + expected.Signature().ToLower());
+        plan.backup = backupOld ? "yes" : "no";
         byte[]? tokBytes = System.RandomNumberGenerator.GetBytes(16);
         if (tokBytes == null || tokBytes.Length < 16) { throw new IOException("Could not generate install token"); }
-        plan.PutStr("token", Hex.Encode(tokBytes, 16));
+        plan.token = Hex.Encode(tokBytes, 16);
         Dictionary<string, ZipEntry> entryMap = new Dictionary<string, ZipEntry>();
         for (int k = 0; k < entries.Count; k = k + 1) {
             if (entries[k] != null && entries[k].name != null && !entryMap.ContainsKey(entries[k].name)) {
                 entryMap.Add(entries[k].name, entries[k]);
             }
         }
-        JsonValue files = JsonValue.NewArray();
+        plan.files.Reserve(expected.files.Count);
         long total = 0;
         for (int i = 0; i < expected.files.Count; i = i + 1) {
             UpdateFileEntry file = expected.files[i];
@@ -152,12 +146,12 @@ internal class InstallTransaction {
             if (backupHash.Length > 0) { total = total + File.GetSize64(root + "/_backup/" + file.path); }
             total = total + file.size;
             if (total > 805306368L) { throw new IOException("Install snapshots exceed 768 MiB"); }
-            JsonValue row = JsonValue.NewObject();
-            row.PutStr("old", oldHash);
-            row.PutStr("backup", backupHash);
-            row.PutStr("oldMode", oldHash.Length > 0 && File.IsExecutable(root + "/" + file.path) ? "x" : "-");
-            row.PutStr("backupMode", backupHash.Length > 0 && File.IsExecutable(root + "/_backup/" + file.path) ? "x" : "-");
-            files.Append(row);
+            InstallPlanFileRow row = new InstallPlanFileRow();
+            row.old = oldHash;
+            row.backup = backupHash;
+            row.oldMode = oldHash.Length > 0 && File.IsExecutable(root + "/" + file.path) ? "x" : "-";
+            row.backupMode = backupHash.Length > 0 && File.IsExecutable(root + "/_backup/" + file.path) ? "x" : "-";
+            plan.files.Add(row);
             Safe(root, Slot(i, "new"));
             if (!entryMap.ContainsKey(file.path)) { throw new IOException("Missing staged entry"); }
             ZipEntry entry = entryMap[file.path];
@@ -182,12 +176,11 @@ internal class InstallTransaction {
                 persistence.SyncFile(root + "/" + Slot(i, "backup"), "prepared-backup");
             }
         }
-        plan.Put("files", files);
-        string payload = plan.ToJson();
-        JsonValue envelope = JsonValue.NewObject();
-        envelope.PutStr("payload", payload);
-        envelope.PutStr("sha256", Digest(payload));
-        string journal = envelope.ToJson();
+        string payload = Json.Serialize<InstallPlan>(plan);
+        InstallJournalEnvelope envelope = new InstallJournalEnvelope();
+        envelope.payload = payload;
+        envelope.sha256 = Digest(payload);
+        string journal = Json.Serialize<InstallJournalEnvelope>(envelope);
         if (journal.Length > 8388608) { throw new IOException("Install journal exceeds 8 MiB"); }
         AtomicText(root, "_appupdate/journal", journal, persistence, "journal");
         Validate(root, expected, plan, true);
@@ -196,19 +189,18 @@ internal class InstallTransaction {
         return plan;
     }
 
-    private static void Validate(string root, UpdateManifest expected, JsonValue plan, bool stage) {
-        if (!plan.IsObject() || (Text(plan, "format") != "2" && Text(plan, "format") != "3") || Text(plan, "root") != InstallRoot.Identity(root) || Text(plan, "expected") != Digest(expected.SigningPayload() + ":" + expected.Signature().ToLower()) || !AppUpdater.IsHex(Text(plan, "token"), 32, 32)) { throw new IOException("Install plan mismatch"); }
-        string backup = Text(plan, "backup");
+    private static void Validate(string root, UpdateManifest expected, InstallPlan plan, bool stage) {
+        if (plan == null || (plan.format != "2" && plan.format != "3") || plan.root != InstallRoot.Identity(root) || plan.expected != Digest(expected.SigningPayload() + ":" + expected.Signature().ToLower()) || !AppUpdater.IsHex(plan.token, 32, 32)) { throw new IOException("Install plan mismatch"); }
+        string backup = plan.backup;
         if (backup != "yes" && backup != "no") { throw new IOException("Invalid backup plan"); }
-        JsonValue rows = plan.Get("files");
-        if (rows == null || !rows.IsArray() || rows.Count() != expected.files.Count) { throw new IOException("Invalid install plan count"); }
+        if (plan.files == null || plan.files.Count != expected.files.Count) { throw new IOException("Invalid install plan count"); }
         for (int i = 0; i < expected.files.Count; i = i + 1) {
-            JsonValue row = rows.At(i);
-            if (row == null || !row.IsObject()) { throw new IOException("Invalid install plan row"); }
-            string oldHash = Text(row, "old");
-            string backupHash = Text(row, "backup");
-            string oldMode = Text(row, "oldMode");
-            string backupMode = Text(row, "backupMode");
+            InstallPlanFileRow row = plan.files[i];
+            if (row == null) { throw new IOException("Invalid install plan row"); }
+            string oldHash = row.old;
+            string backupHash = row.backup;
+            string oldMode = row.oldMode;
+            string backupMode = row.backupMode;
             if ((oldHash != "" && !AppUpdater.IsHex(oldHash, 64, 64)) || (backupHash != "" && !AppUpdater.IsHex(backupHash, 64, 64)) || (oldMode != "x" && oldMode != "-") || (backupMode != "x" && backupMode != "-")) { throw new IOException("Invalid snapshot metadata"); }
             if (backup == "no" && backupHash != "") { throw new IOException("Unexpected backup metadata"); }
             string rel = expected.files[i].path;
@@ -230,17 +222,16 @@ internal class InstallTransaction {
         }
     }
 
-    internal static void PublishOne(string root, UpdateManifest expected, JsonValue plan, int index) {
+    internal static void PublishOne(string root, UpdateManifest expected, InstallPlan plan, int index) {
         PublishOne(root, expected, plan, index, new InstallPersistence());
     }
 
-    internal static void PublishOne(string root, UpdateManifest expected, JsonValue plan, int index, InstallPersistence persistence) {
-        JsonValue rows = plan.Get("files");
-        JsonValue row = rows.At(index);
+    internal static void PublishOne(string root, UpdateManifest expected, InstallPlan plan, int index, InstallPersistence persistence) {
+        InstallPlanFileRow row = plan.files[index];
         string rel = expected.files[index].path;
-        string oldHash = Text(row, "old");
-        if (Text(plan, "backup") == "yes" && oldHash.Length > 0) {
-            Replace(root, Slot(index, "old"), "_backup/" + rel, oldHash, Text(row, "oldMode") == "x", persistence);
+        string oldHash = row.old;
+        if (plan.backup == "yes" && oldHash.Length > 0) {
+            Replace(root, Slot(index, "old"), "_backup/" + rel, oldHash, row.oldMode == "x", persistence);
         }
         Replace(root, Slot(index, "new"), rel, expected.files[index].sha256.ToLower(), File.IsExecutable(root + "/" + Slot(index, "new")), persistence);
     }
@@ -315,23 +306,20 @@ internal class InstallTransaction {
         if (fields[1] != "publishing" || count != expected.files.Count) { return false; }
         Safe(root, "_appupdate/journal");
         if (!File.Exists(root + "/_appupdate/journal") || File.GetSize64(root + "/_appupdate/journal") > 8388608L) { return false; }
-        JsonValue? envelope = null;
+        InstallJournalEnvelope? envelope = null;
         try {
-            envelope = JsonValue.Parse(File.ReadAllText(root + "/_appupdate/journal"));
+            envelope = Json.Deserialize<InstallJournalEnvelope>(File.ReadAllText(root + "/_appupdate/journal"));
         } catch (Exception _ex) {
             return false;
         }
-        if (envelope == null || !envelope.IsObject()) { return false; }
-        string payload = Text(envelope, "payload");
-        if (Text(envelope, "sha256") != Digest(payload)) { return false; }
-        JsonValue? plan = null;
+        if (envelope == null || envelope.payload == null || envelope.sha256 != Digest(envelope.payload)) { return false; }
+        InstallPlan? plan = null;
         try {
-            plan = JsonValue.Parse(payload);
+            plan = Json.Deserialize<InstallPlan>(envelope.payload);
         } catch (Exception _ex) {
             return false;
         }
-        if (plan == null || !plan.IsObject()) { return false; }
-        if (Text(plan, "format") != fields[0]) { return false; }
+        if (plan == null || plan.format != fields[0]) { return false; }
         Validate(root, expected, plan, false);
         // Retained format-2 state may predate persistence barriers. Establish its
         // immutable rollback evidence before changing any destination.
@@ -342,13 +330,12 @@ internal class InstallTransaction {
         persistence.SyncFile(root + "/_appupdate/journal", "recovery-journal");
         persistence.SyncFile(root + "/_appupdate/phase", "recovery-phase");
         persistence.SyncParents(root + "/_appupdate", "recovery-inventory");
-        JsonValue rows = plan.Get("files");
         for (int i = expected.files.Count - 1; i >= 0; i = i - 1) {
-            JsonValue row = rows.At(i);
+            InstallPlanFileRow row = plan.files[i];
             string rel = expected.files[i].path;
-            Restore(root, rel, Slot(i, "old"), Text(row, "old"), Text(row, "oldMode") == "x", persistence);
-            if (Text(plan, "backup") == "yes") {
-                Restore(root, "_backup/" + rel, Slot(i, "backup"), Text(row, "backup"), Text(row, "backupMode") == "x", persistence);
+            Restore(root, rel, Slot(i, "old"), row.old, row.oldMode == "x", persistence);
+            if (plan.backup == "yes") {
+                Restore(root, "_backup/" + rel, Slot(i, "backup"), row.backup, row.backupMode == "x", persistence);
             }
         }
         Phase(root, "committed", expected.files.Count, persistence);
@@ -374,7 +361,7 @@ internal class InstallTransaction {
         bool commitStarted = false;
         try {
             if (!Recover(root, expected, persistence)) { return false; }
-            JsonValue plan = Prepare(root, expected, entries, backupOld, persistence);
+            InstallPlan plan = Prepare(root, expected, entries, backupOld, persistence);
             for (int i = 0; i < expected.files.Count; i = i + 1) { PublishOne(root, expected, plan, i, persistence); }
             commitStarted = true;
             Phase(root, "committed", expected.files.Count, persistence);

@@ -1,0 +1,12 @@
+using System.Collections.Generic;
+
+namespace Zan.AppUpdate;
+
+internal class InstallPlan {
+    public string format = "3";
+    public string root = "";
+    public string expected = "";
+    public string backup = "no";
+    public string token = "";
+    public List<InstallPlanFileRow> files = new List<InstallPlanFileRow>();
+}

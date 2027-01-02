@@ -12,8 +12,8 @@ public class UpdateManifest {
     public string releaseDate;
     public string packageUrl;
     public long packageSize;
-    public string packageSha256 = "";
     public string packageMd5;
+    public string packageSha256 = "";
     public string changelog;
     public List<UpdateFileEntry> files;
     // 发行方对清单的 RSASSA-PKCS1-v1_5/SHA-256 签名（小写 hex）
@@ -95,25 +95,18 @@ public class UpdateManifest {
     }
 
     public string ToJsonCore(bool pretty, string sigValue) {
-        JsonValue root = JsonValue.NewObject();
-        root.PutStr("appName", this.appName);
-        root.PutStr("version", this.version);
-        root.PutStr("releaseDate", this.releaseDate);
-        root.PutStr("packageUrl", this.packageUrl);
-        root.PutInt("packageSize", this.packageSize);
-        root.PutStr("packageMd5", this.packageMd5);
-        root.PutStr("packageSha256", this.packageSha256);
-        root.PutStr("changelog", this.changelog);
-
-        JsonValue arr = JsonValue.NewArray();
-        for (int i = 0; i < this.files.Count; i = i + 1) {
-            UpdateFileEntry entry = this.files[i];
-            arr.Append(entry.ToJsonValue());
-        }
-        root.Put("files", arr);
-        root.PutStr("signature", sigValue);
-
-        return root.ToJson();
+        UpdateManifest wire = new UpdateManifest();
+        wire.appName = this.appName;
+        wire.version = this.version;
+        wire.releaseDate = this.releaseDate;
+        wire.packageUrl = this.packageUrl;
+        wire.packageSize = this.packageSize;
+        wire.packageMd5 = this.packageMd5;
+        wire.packageSha256 = this.packageSha256;
+        wire.changelog = this.changelog;
+        wire.files = this.files;
+        wire.signature = sigValue;
+        return Json.Serialize<UpdateManifest>(wire);
     }
 
     // 保存清单到本地文件。

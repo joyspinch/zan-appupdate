@@ -56,12 +56,13 @@ class Program {
         UpdateManifest manifest = new UpdateManifest();
         for (int i = 0; i < 2; i = i + 1) {
             ZipEntry entry = new ZipEntry(i == 0 ? "nested/deep/start.sh" : "new/file.txt");
-            entry.data = System.Text.Encoding.UTF8.GetBytes(i == 0 ? "#!/bin/sh\nexit 0\n" : "new-data");
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(i == 0 ? "#!/bin/sh\nexit 0\n" : "new-data");
+            entry.data = data;
             entries.Add(entry);
             UpdateFileEntry file = new UpdateFileEntry();
             file.path = entry.name;
-            file.size = entry.data.Length;
-            file.sha256 = AppUpdater.HashBytes(entry.data);
+            file.size = data.Length;
+            file.sha256 = AppUpdater.HashBytes(data);
             manifest.files.Add(file);
         }
         return manifest;
@@ -82,14 +83,14 @@ class Program {
 
     static void Legacy(string root, UpdateManifest manifest, List<ZipEntry> entries, bool committed) {
         Seed(root, manifest);
-        JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+        InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
         for (int i = 0; i < manifest.files.Count; i = i + 1) { InstallTransaction.PublishOne(root, manifest, plan, i); }
-        plan.Set("format", JsonValue.NewStr("2"));
-        string payload = plan.ToJson();
-        JsonValue envelope = JsonValue.NewObject();
-        envelope.PutStr("payload", payload);
-        envelope.PutStr("sha256", InstallTransaction.Digest(payload));
-        File.WriteAllText(root + "/_appupdate/journal", envelope.ToJson());
+        plan.format = "2";
+        string payload = Json.Serialize<InstallPlan>(plan);
+        InstallJournalEnvelope envelope = new InstallJournalEnvelope();
+        envelope.payload = payload;
+        envelope.sha256 = InstallTransaction.Digest(payload);
+        File.WriteAllText(root + "/_appupdate/journal", Json.Serialize<InstallJournalEnvelope>(envelope));
         if (!committed) {
             Require(!InstallTransaction.Recover(root, manifest), "phase and plan version must match");
             Require(File.Exists(root + "/_appupdate/0.old"), "version mismatch retains snapshots");
@@ -109,6 +110,7 @@ class Program {
     }
 
     static void Main() {
+        try {
         string fixture = Path.GetFullPath("_scratch/conf_app_persistence_" + Convert.ToString(Environment.ProcessId));
         Require(!Directory.Exists(fixture) && !File.Exists(fixture) && !File.IsReparsePoint(fixture), "owned fixture absent");
         Directory.CreateDirectoryRecursive(fixture);
@@ -197,7 +199,7 @@ class Program {
                 for (int after = 0; after < 2; after = after + 1) {
                     root = fixture + "/recovery-" + Convert.ToString(i) + "-" + Convert.ToString(after);
                     Seed(root, manifest);
-                    JsonValue retained = InstallTransaction.Prepare(root, manifest, entries, true);
+                    InstallPlan retained = InstallTransaction.Prepare(root, manifest, entries, true);
                     for (int k = 0; k < manifest.files.Count; k = k + 1) { InstallTransaction.PublishOne(root, manifest, retained, k); }
                     RecordingPersistence recoveryFault = new RecordingPersistence();
                     recoveryFault.failAt = recoveryFailures[i];
@@ -215,7 +217,7 @@ class Program {
 
             root = fixture + "/rollback";
             Seed(root, manifest);
-            JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+            InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
             for (int i = 0; i < manifest.files.Count; i = i + 1) { InstallTransaction.PublishOne(root, manifest, plan, i); }
             RecordingPersistence restoreFault = new RecordingPersistence();
             restoreFault.failAt = "restored-absence";
@@ -243,5 +245,6 @@ class Program {
             CheckOriginals(root, manifest);
             Console.WriteLine("PASS app_update_persistence");
         } finally { Directory.DeleteRecursive(fixture); }
+        } catch (Exception ex) { Console.WriteLine("FAIL: " + ex.Message); Environment.Exit(1); }
     }
 }

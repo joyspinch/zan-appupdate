@@ -1,0 +1,6 @@
+namespace Zan.AppUpdate;
+
+internal class InstallJournalEnvelope {
+    public string payload = "";
+    public string sha256 = "";
+}

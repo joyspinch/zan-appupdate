@@ -7,8 +7,8 @@ namespace Zan.AppUpdate;
 public class UpdateFileEntry {
     public string path;  // 相对路径（统一使用正斜杠 /）
     public long size;  // 文件字节大小
-    public string sha256 = "";
     public string md5;  // 32 位小写 MD5 校验和
+    public string sha256 = "";
     public bool required;  // 是否核心必需文件
 
     public UpdateFileEntry() {

@@ -29,12 +29,12 @@ class Program {
         if (!condition) { Console.WriteLine("FAIL: " + name); failed = failed + 1; }
     }
     static List<ZipEntry> MustReadZip(byte[] raw) {
-        List<ZipEntry> entries = Zip.Read(raw);
+        List<ZipEntry>? entries = Zip.Read(raw);
         if (entries == null) { throw new Exception("Zip.Read returned null"); }
         return entries;
     }
     static UpdateManifest MustParseManifest(string json) {
-        UpdateManifest parsed = UpdateManifest.Parse(json);
+        UpdateManifest? parsed = UpdateManifest.Parse(json);
         if (parsed == null) { throw new Exception("UpdateManifest.Parse returned null"); }
         return parsed;
     }
@@ -46,6 +46,7 @@ class Program {
     }
 
     static int Main() {
+        try {
         Require(UpdateBootstrap.Handle(new string[0], RejectBootstrap) == -1, "bootstrap ordinary invocation");
         string[] malformed = new string[1]; malformed[0] = UpdateBootstrap.Argument;
         Require(UpdateBootstrap.Handle(malformed, RejectBootstrap) >= 0, "bootstrap malformed helper invocation rejected");
@@ -70,7 +71,7 @@ class Program {
         File.WriteAllBytes(srcDir + "/assets/ui.png", originalPng);
 
         // 1. 打包
-        UpdateManifest manifest = ReleasePackager.Pack(
+        UpdateManifest? manifest = ReleasePackager.Pack(
             srcDir, zipPath, manifestPath,
             "ConformanceApp", "1.0.0", "Initial release",
             "", null
@@ -90,7 +91,7 @@ class Program {
         Require(!AppUpdater.VerifyManifestSignature(manifest, null), "missing signature rejected");
         Require(Sign(manifest), "sign fixture");
         Require(AppUpdater.VerifyManifestSignature(manifest, null), "valid signer accepted");
-        UpdateManifest parsed = UpdateManifest.Parse(manifest.ToJson());
+        UpdateManifest? parsed = UpdateManifest.Parse(manifest.ToJson());
         Require(parsed != null && AppUpdater.VerifyManifestSignature(parsed, null), "signed JSON roundtrip");
         manifest.SaveToFile(manifestPath);
         // 2. 客户端解压安装
@@ -147,6 +148,10 @@ class Program {
         if (failed != 0) { return 8; }
         Console.WriteLine("App update and tamper self-healing tests passed!");
         return 0;
+        } catch (Exception ex) {
+            Console.WriteLine("FAIL: " + ex.Message);
+            return 99;
+        }
     }
     static int RunTransactionChild(string mode) {
         List<string> args = new List<string>();
@@ -163,13 +168,13 @@ class Program {
             File.Unlock(handle);
             return 42;
         }
-        UpdateManifest manifest = UpdateManifest.LoadFromFile("_scratch/conf_app_v1.manifest.json");
+        UpdateManifest manifest = UpdateManifest.LoadFromFile("_scratch/conf_app_v1.manifest.json")!;
         byte[] raw = File.ReadAllBytes("_scratch/conf_app_v1.zip");
         List<ZipEntry> entries = MustReadZip(raw);
         for (int i = 0; i < entries.Count; i = i + 1) { entries[i].data = Zip.Extract(raw, entries[i]); }
         long lockHandle = File.TryLock(root + "/_appupdate.lock");
         if (lockHandle == 0) { return 43; }
-        Zan.Json.JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+        InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
         InstallTransaction.PublishOne(root, manifest, plan, 0);
         InstallTransaction.PublishOne(root, manifest, plan, 1);
         // Model process interruption: skip rollback, unlock and native atexit
@@ -195,7 +200,7 @@ class Program {
                 if (i != 1) { File.WriteAllText(root + "/" + rel, "original-" + Convert.ToString(i)); }
                 File.WriteAllText(root + "/_backup/" + rel, "backup-" + Convert.ToString(i));
             }
-            Zan.Json.JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+            InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
             for (int i = 0; i < manifest.files.Count; i = i + 1) { InstallTransaction.PublishOne(root, manifest, plan, i); }
 
             // Reconstruct the boundary between restoring a destination and its
@@ -280,7 +285,7 @@ class Program {
 
         // These internal phase boundaries are the same persisted states a process
         // exit leaves behind; no public failpoint or timing-dependent crash hook.
-        Zan.Json.JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+        InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
         InstallTransaction.PublishOne(root, manifest, plan, 0);
         InstallTransaction.PublishOne(root, manifest, plan, 1);
         Require(File.Exists(root + "/" + second), "new destination published before failure");
@@ -361,12 +366,12 @@ class Program {
         different.packageMd5 = different.packageMd5.ToUpper();
         Require(Sign(different), "sign uppercase digest manifest");
         Require(AppUpdater.VerifyManifestSignature(different, null), "uppercase original signature valid");
-        UpdateManifest exact = AppUpdater.Snapshot(different);
+        UpdateManifest? exact = AppUpdater.Snapshot(different);
         Require(exact != null && exact.SigningPayload() == different.SigningPayload(), "snapshot preserves signed payload byte for byte");
         string signedJson = root + "/signed.manifest.json";
         different.signature = different.signature.ToUpper();
         different.SaveToFile(signedJson);
-        UpdateManifest loaded = UpdateManifest.LoadFromFile(signedJson);
+        UpdateManifest? loaded = UpdateManifest.LoadFromFile(signedJson);
         Require(loaded != null && loaded.SigningPayload() == different.SigningPayload(), "serialized signed metadata retains hex representation");
         Require(AppUpdater.VerifyManifestSignature(loaded, null), "uppercase persisted signature verifies");
         plan = InstallTransaction.Prepare(root, different, entries, false);
@@ -418,7 +423,7 @@ class Program {
         string first = manifest.files[0].path;
         Directory.CreateDirectoryRecursive(Path.GetDirectoryName(root + "/" + first));
         File.WriteAllText(root + "/" + first, "identity-original");
-        Zan.Json.JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+        InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
         InstallTransaction.PublishOne(root, manifest, plan, 0);
         Require(AppUpdater.ApplyPackage(zipPath, manifest, alias + "/", true, null), "Windows case alias recovers publishing transaction");
         Require(File.ReadAllText(root + "/_backup/" + first) == "identity-original", "alias recovery backed up original rather than partial payload");
@@ -506,7 +511,7 @@ class Program {
                 Directory.CreateDirectoryRecursive(Path.GetDirectoryName(dest));
                 File.WriteAllText(dest, "before-update");
             }
-            Zan.Json.JsonValue plan = InstallTransaction.Prepare(root, manifest, entries, true);
+            InstallPlan plan = InstallTransaction.Prepare(root, manifest, entries, true);
             InstallTransaction.PublishOne(root, manifest, plan, 0);
             string phase = root + "/_appupdate/phase";
             string retainedPhase = File.ReadAllText(phase);
